@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cruz grega em quadrado</title>
+<style>
+  :root{
+    --page:#f6f1e8;
+    --mdf:#c9a473;
+    --mdf-dark:#a37d4e;
+    --burn:#4a2c12;
+    --piece:#dbbd8c;
+    --piece-fixed:#e4c99b;
+    --ok:#3b6d11;
+    --text:#2c2117;
+    --muted:#6f5a44;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--page);color:var(--text);
+    font-family:"Avenir Next","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:440px;margin:0 auto;padding:16px 12px 32px}
+  header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 10px}
+  h1{font-size:17px;font-weight:600;margin:0;letter-spacing:.02em}
+  header small{color:var(--muted);font-size:12px;white-space:nowrap}
+  .board{display:block;width:100%;height:auto;border-radius:14px;touch-action:none;user-select:none;-webkit-user-select:none}
+  .controls{display:flex;gap:8px;margin:12px 0 0;flex-wrap:wrap;align-items:center}
+  button{font:inherit;font-size:14px;padding:9px 12px;border-radius:9px;border:1px solid var(--mdf-dark);
+    background:#fff;color:var(--text);cursor:pointer;min-height:40px}
+  button:active{transform:scale(.97)}
+  button:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+  #status{flex:1 1 100%;min-height:22px;font-size:14px;color:var(--muted)}
+  #status.done{color:var(--ok);font-weight:600}
+  .piece{cursor:grab;stroke:var(--burn);stroke-width:1.2;stroke-linejoin:round;
+    transition:transform .18s ease-out}
+  .piece.drag{transition:none;cursor:grabbing}
+  .piece.sel{stroke-width:2.6}
+  .piece.near{stroke:var(--ok);stroke-width:2.6}
+  .piece.fixed{cursor:default}
+  .slot{fill:var(--mdf-dark);stroke:var(--burn);stroke-width:1.4}
+  .engrave{fill:var(--burn);font-size:11px;letter-spacing:.14em;text-anchor:middle;opacity:.85}
+  @media (prefers-reduced-motion: reduce){.piece{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Cruz grega em quadrado</h1>
+    <small>Disseção em 4 peças</small>
+  </header>
+
+  <svg id="board" class="board" viewBox="0 0 400 700" role="application"
+       aria-label="Tabuleiro: arraste as quatro peças da cruz para o quadrado">
+    <rect x="0" y="0" width="400" height="700" rx="14" fill="var(--mdf)"/>
+    <text class="engrave" x="200" y="34">CRUZ GREGA EM QUADRADO</text>
+    <polygon id="slotT" class="slot" points=""/>
+    <polygon id="slotQ" class="slot" points=""/>
+    <text class="engrave" x="200" y="684" style="font-size:9px">PROFMAT – UFMT</text>
+    <g id="pieces"></g>
+  </svg>
+
+  <div class="controls">
+    <button id="rl" aria-label="Girar 15 graus à esquerda">&#8634; 15°</button>
+    <button id="rr" aria-label="Girar 15 graus à direita">&#8635; 15°</button>
+    <button id="reset">Reiniciar</button>
+    <button id="mute" aria-pressed="false">Som: ligado</button>
+    <div id="status">Toque numa peça para selecioná-la; arraste com um dedo, gire com dois dedos ou com os botões.</div>
+  </div>
+</main>
+
+<script>
+(function () {
+  /* =====================================================================
+     CONFIGURAÇÃO GEOMÉTRICA (mesmas coordenadas do arquivo TikZ)
+     Cruz grega formada por 5 quadrados de lado 2, centro O = (9,4).
+     Os cortes vão de O aos pontos médios (10,2), (11,5), (8,6), (7,3),
+     dividindo a cruz em 4 peças congruentes (giro de 90° em torno de O).
+     No quadrado final (vértices (9,4), (7,8), (3,6), (5,2), lado √20):
+       peça 1: translação pelo vetor (-6, 2)
+       peça 2: rotação de 180° em torno de (8,6)
+       peça 3: rotação de 180° em torno de (7,3)
+       peça 4: permanece na mesma posição
+     Para outro quebra-cabeça, troque START, END e PIECES.
+     ===================================================================== */
+  function rot180(c) { return function (p) { return [2 * c[0] - p[0], 2 * c[1] - p[1]]; }; }
+  function trans(d) { return function (p) { return [p[0] + d[0], p[1] + d[1]]; }; }
+  function ident(p) { return [p[0], p[1]]; }
+
+  var O_START = [9, 4];                               // centro da cruz
+  var O_END   = [6, 5];                               // centro do quadrado
+  var defs = [
+    { v: [[10, 2], [9, 4], [11, 5], [12, 5], [12, 3], [10, 3]], f: trans([-6, 2]) },
+    { v: [[11, 5], [9, 4], [8, 6], [8, 7], [10, 7], [10, 5]],   f: rot180([8, 6]) },
+    { v: [[7, 3], [9, 4], [10, 2], [10, 1], [8, 1], [8, 3]],    f: rot180([7, 3]) },
+    { v: [[7, 3], [6, 3], [6, 5], [8, 5], [8, 6], [9, 4]],      f: ident }
+  ];
+  var PIECES = defs.map(function (d) {
+    return { v: d.v, t: d.v.map(d.f), sym: 360 };
+  });
+  var START = [[8, 1], [10, 1], [10, 3], [12, 3], [12, 5], [10, 5],
+               [10, 7], [8, 7], [8, 5], [6, 5], [6, 3], [8, 3]];
+  var END = [[9, 4], [7, 8], [3, 6], [5, 2]];
+
+  /* =====================================================================
+     POSICIONAMENTO NO TABULEIRO (coordenadas de tela)
+     ===================================================================== */
+  var S = 48;                                         // pixels por unidade
+  var C_START = [200, 205], C_END = [200, 515];       // centros dos dois encaixes
+  function Ms(v) { return [C_START[0] + S * (v[0] - O_START[0]), C_START[1] - S * (v[1] - O_START[1])]; }
+  function Me(v) { return [C_END[0] + S * (v[0] - O_END[0]), C_END[1] - S * (v[1] - O_END[1])]; }
+
+  function centroid(pts) {
+    var x = 0, y = 0;
+    pts.forEach(function (pt) { x += pt[0]; y += pt[1]; });
+    return [x / pts.length, y / pts.length];
+  }
+  function angle(u, w) { return Math.atan2(w[1] - u[1], w[0] - u[0]) * 180 / Math.PI; }
+  function angDiff(u, w, sym) { sym = sym || 360; var d = ((u - w) % sym + sym * 1.5) % sym - sym / 2; return Math.abs(d); }
+  function ptsAttr(pts) { return pts.map(function (pt) { return pt.join(','); }).join(' '); }
+
+  /* =====================================================================
+     ENCAIXES (slots)
+     ===================================================================== */
+  var svg = document.getElementById('board');
+  document.getElementById('slotT').setAttribute('points', ptsAttr(START.map(Ms)));
+  var slotQ = document.getElementById('slotQ');
+  slotQ.setAttribute('points', ptsAttr(END.map(Me)));
+
+  /* =====================================================================
+     SOM (Web Audio, sem arquivos externos)
+     ===================================================================== */
+  var audio = null, muted = false;
+  function ctx() {
+    if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+    if (audio && audio.state === 'suspended') audio.resume();
+    return audio;
+  }
+  function tone(freq, t0, dur, type, gain) {
+    var ac = ctx(); if (!ac || muted) return;
+    var o = ac.createOscillator(), gnode = ac.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    gnode.gain.setValueAtTime(0, ac.currentTime + t0);
+    gnode.gain.linearRampToValueAtTime(gain || 0.18, ac.currentTime + t0 + 0.01);
+    gnode.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + t0 + dur);
+    o.connect(gnode).connect(ac.destination);
+    o.start(ac.currentTime + t0); o.stop(ac.currentTime + t0 + dur + 0.02);
+  }
+  function click() { tone(880, 0, 0.08, 'triangle', 0.12); }
+  function chime() {
+    [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { tone(f, i * 0.12, 0.45, 'sine', 0.16); });
+    if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+  }
+
+  /* =====================================================================
+     PEÇAS
+     ===================================================================== */
+  var SNAP_DIST = 22, SNAP_ANG = 16;                  // "força" do ímã
+  var grp = document.getElementById('pieces'), status = document.getElementById('status');
+  var pieces = [], sel = null;
+  var MSG0 = 'Toque numa peça para selecioná-la; arraste com um dedo, gire com dois dedos ou com os botões.';
+
+  PIECES.forEach(function (d, k) {
+    var scr = d.v.map(Ms), c0 = centroid(scr);
+    var tgt = d.t.map(Me);
+    var tc = centroid(tgt), ta = angle(tgt[0], tgt[1]) - angle(scr[0], scr[1]);
+
+    var el = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    el.setAttribute('class', 'piece');
+    el.setAttribute('points', scr.map(function (p) { return (p[0] - c0[0]) + ',' + (p[1] - c0[1]); }).join(' '));
+    el.setAttribute('fill', 'var(--piece)');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', 'Peça ' + (k + 1));
+    grp.appendChild(el);
+
+    var pc = { el: el, x: c0[0], y: c0[1], a: 0,
+               home: { x: c0[0], y: c0[1], a: 0 },
+               goal: { x: tc[0], y: tc[1], a: ta }, sym: (d.sym || 360),
+               placed: false };
+    el.__pc = pc;
+    pieces.push(pc);
+
+    el.addEventListener('wheel', function (ev) {
+      if (pc.placed) return;
+      select(pc); rotate(pc, ev.deltaY > 0 ? 15 : -15); ev.preventDefault();
+    }, { passive: false });
+    el.addEventListener('focus', function () { if (!pc.placed) select(pc); });
+  });
+
+  /* ---------------------------------------------------------------------
+     Gestos: 1 dedo arrasta a peça; 2 dedos (o segundo em qualquer ponto do
+     tabuleiro) giram a peça em torno do ponto médio entre os dedos.
+     --------------------------------------------------------------------- */
+  var active = null, fingers = {}, order = [], gest = null;
+
+  function fingerList() { return order.map(function (id) { return fingers[id]; }); }
+  function startGesture() {
+    var f = fingerList();
+    if (f.length === 1) {
+      gest = { mode: 'drag', dx: active.x - f[0].x, dy: active.y - f[0].y };
+    } else {
+      var m = [(f[0].x + f[1].x) / 2, (f[0].y + f[1].y) / 2];
+      gest = { mode: 'rotate', a0: active.a,
+               ang0: Math.atan2(f[1].y - f[0].y, f[1].x - f[0].x) * 180 / Math.PI,
+               dx: active.x - m[0], dy: active.y - m[1] };
+      status.textContent = 'Gire os dois dedos para rotacionar a peça.';
+    }
+  }
+  svg.addEventListener('pointerdown', function (ev) {
+    var pc = ev.target && ev.target.__pc;
+    if (!active) {
+      if (!pc || pc.placed) return;
+      active = pc; ctx(); select(pc);
+      pc.drag = true; pc.el.classList.add('drag'); grp.appendChild(pc.el);
+    } else if (order.length >= 2) {
+      return;
+    }
+    var p = pt(ev);
+    fingers[ev.pointerId] = { x: p[0], y: p[1] }; order.push(ev.pointerId);
+    svg.setPointerCapture(ev.pointerId);
+    startGesture();
+    ev.preventDefault();
+  });
+  svg.addEventListener('pointermove', function (ev) {
+    if (!active || !fingers[ev.pointerId]) return;
+    var p = pt(ev); fingers[ev.pointerId].x = p[0]; fingers[ev.pointerId].y = p[1];
+    var f = fingerList();
+    if (gest.mode === 'drag') {
+      active.x = f[0].x + gest.dx; active.y = f[0].y + gest.dy;
+    } else {
+      var m = [(f[0].x + f[1].x) / 2, (f[0].y + f[1].y) / 2];
+      var ang = Math.atan2(f[1].y - f[0].y, f[1].x - f[0].x) * 180 / Math.PI;
+      active.a = gest.a0 + (ang - gest.ang0);
+      active.x = m[0] + gest.dx; active.y = m[1] + gest.dy;
+    }
+    markNear(active);
+    draw(active);
+  });
+  function endPointer(ev) {
+    if (!fingers[ev.pointerId]) return;
+    delete fingers[ev.pointerId]; order = order.filter(function (id) { return id !== ev.pointerId; });
+    if (!active) return;
+    if (order.length > 0) { startGesture(); return; }
+    var pc = active; active = null; gest = null;
+    pc.drag = false; pc.el.classList.remove('drag', 'near');
+    snap(pc);
+  }
+  svg.addEventListener('pointerup', endPointer);
+  svg.addEventListener('pointercancel', endPointer);
+
+  function pt(ev) {
+    var r = svg.getBoundingClientRect();
+    return [(ev.clientX - r.left) * 400 / r.width, (ev.clientY - r.top) * 700 / r.height];
+  }
+  // transform via CSS para que a transição suave funcione
+  function draw(pc) {
+    pc.el.style.transform = 'translate(' + pc.x + 'px,' + pc.y + 'px) rotate(' + pc.a + 'deg)';
+  }
+  function select(pc) {
+    pieces.forEach(function (q) { q.el.classList.remove('sel'); });
+    pc.el.classList.add('sel'); sel = pc;
+  }
+  function near(pc, t) {
+    return Math.hypot(pc.x - t.x, pc.y - t.y) < SNAP_DIST && angDiff(pc.a, t.a, pc.sym) < SNAP_ANG;
+  }
+  function markNear(pc) { pc.el.classList.toggle('near', near(pc, pc.goal) || near(pc, pc.home)); }
+  function snap(pc) {
+    if (near(pc, pc.goal)) {
+      pc.x = pc.goal.x; pc.y = pc.goal.y; pc.a = pc.goal.a;
+      pc.placed = true;
+      pc.el.classList.add('fixed'); pc.el.classList.remove('sel', 'near');
+      pc.el.setAttribute('fill', 'var(--piece-fixed)');
+      draw(pc); click();
+      var n = pieces.filter(function (q) { return q.placed; }).length;
+      if (n === pieces.length) finish(); else status.textContent = 'Encaixou. ' + n + ' de ' + pieces.length + ' peças no quadrado.';
+      return;
+    }
+    if (near(pc, pc.home)) {
+      pc.x = pc.home.x; pc.y = pc.home.y; pc.a = pc.home.a;
+      pc.el.classList.remove('near');
+      draw(pc); click();
+      return;
+    }
+    // ímã angular: arredonda o ângulo a múltiplos de 5° quando solta
+    pc.a = Math.round(pc.a / 5) * 5; draw(pc);
+  }
+  function rotate(pc, deg) { pc.a += deg; draw(pc); snap(pc); }
+  function finish() {
+    status.textContent = 'Quadrado montado! As quatro peças da cruz preenchem exatamente o quadrado: mesma área.';
+    status.classList.add('done');
+    slotQ.style.stroke = 'var(--ok)'; slotQ.style.strokeWidth = '3';
+    chime();
+  }
+  function reset() {
+    pieces.forEach(function (q) {
+      q.x = q.home.x; q.y = q.home.y; q.a = 0; q.placed = false;
+      q.el.classList.remove('fixed', 'sel', 'near');
+      q.el.setAttribute('fill', 'var(--piece)'); draw(q);
+    });
+    sel = null;
+    slotQ.style.stroke = ''; slotQ.style.strokeWidth = '';
+    status.className = '';
+    status.textContent = MSG0;
+  }
+
+  document.getElementById('rl').onclick = function () { if (sel && !sel.placed) rotate(sel, -15); else status.textContent = 'Selecione uma peça primeiro.'; };
+  document.getElementById('rr').onclick = function () { if (sel && !sel.placed) rotate(sel, 15);  else status.textContent = 'Selecione uma peça primeiro.'; };
+  document.getElementById('reset').onclick = reset;
+  var muteBtn = document.getElementById('mute');
+  muteBtn.onclick = function () {
+    muted = !muted;
+    muteBtn.textContent = muted ? 'Som: desligado' : 'Som: ligado';
+    muteBtn.setAttribute('aria-pressed', String(muted));
+  };
+  document.addEventListener('keydown', function (ev) {
+    if (!sel || sel.placed) return;
+    var step = ev.shiftKey ? 10 : 3, moved = false;
+    if (ev.key === 'ArrowLeft')  { sel.x -= step; moved = true; }
+    if (ev.key === 'ArrowRight') { sel.x += step; moved = true; }
+    if (ev.key === 'ArrowUp')    { sel.y -= step; moved = true; }
+    if (ev.key === 'ArrowDown')  { sel.y += step; moved = true; }
+    if (moved) { markNear(sel); draw(sel); ev.preventDefault(); }
+    if (ev.key === 'q' || ev.key === 'Q') rotate(sel, -15);
+    if (ev.key === 'e' || ev.key === 'E') rotate(sel, 15);
+    if (ev.key === 'Enter') { sel.el.classList.remove('near'); snap(sel); }
+  });
+
+  pieces.forEach(draw);
+})();
+</script>
+</body>
+</html>
